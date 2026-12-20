@@ -1380,6 +1380,95 @@ describe("runHook", () => {
     expect(state.updated_at).toBe(FIXED_NOW.toISOString());
   });
 
+  describe("post-Stop guard", () => {
+    const session_id = "040dc3d2-2a77-4f2a-b397-b95df3678f98";
+    const later = () => new Date(FIXED_NOW.getTime() + 77_000);
+    const stop = () =>
+      runHook({ hook_event_name: "Stop", session_id } as HookInput, {
+        home,
+        now: FIXED_NOW,
+      });
+
+    it("ignores an MCP tool event after Stop", async () => {
+      await stop();
+      await runHook(
+        {
+          hook_event_name: "PreToolUse",
+          session_id,
+          tool_name: "mcp__claude-artifacts__db_get",
+        } as HookInput,
+        { home, now: later() },
+      );
+      const state = readState(home);
+      expect(state.activity_state).toBe("standby");
+      expect(state.updated_at).toBe(FIXED_NOW.toISOString());
+    });
+
+    it("lets the same tool through after a new prompt", async () => {
+      await stop();
+      await runHook(
+        { hook_event_name: "UserPromptSubmit", session_id } as HookInput,
+        { home, now: later() },
+      );
+      await runHook(
+        {
+          hook_event_name: "PreToolUse",
+          session_id,
+          tool_name: "mcp__claude-artifacts__db_get",
+        } as HookInput,
+        { home, now: new Date(later().getTime() + 1_000) },
+      );
+      expect(readState(home).activity_state).not.toBe("standby");
+    });
+
+    it("still records a permission gate on an MCP tool after Stop", async () => {
+      await stop();
+      await runHook(
+        {
+          hook_event_name: "PermissionRequest",
+          session_id,
+          tool_name: "mcp__claude-artifacts__db_write",
+        } as HookInput,
+        { home, now: later() },
+      );
+      expect(readState(home).activity_state).toBe("waiting_for_input");
+    });
+
+    it("ignores SpeakIt tools mid-turn", async () => {
+      await runHook(
+        { hook_event_name: "UserPromptSubmit", session_id } as HookInput,
+        { home, now: FIXED_NOW },
+      );
+      const before = readState(home);
+      await runHook(
+        {
+          hook_event_name: "PreToolUse",
+          session_id,
+          tool_name: "mcp__speakit__pronounce",
+        } as HookInput,
+        { home, now: later() },
+      );
+      expect(readState(home).activity_state).toBe(before.activity_state);
+      expect(readState(home).updated_at).toBe(before.updated_at);
+    });
+
+    it("does not apply to Codex events", async () => {
+      await runHook({ hook_event_name: "stop", session_id } as HookInput, {
+        home,
+        now: FIXED_NOW,
+      });
+      await runHook(
+        {
+          hook_event_name: "pre_tool_use",
+          session_id,
+          tool_name: "mcp__claude-artifacts__db_get",
+        } as HookInput,
+        { home, now: later() },
+      );
+      expect(readState(home).updated_at).toBe(later().toISOString());
+    });
+  });
+
   it("does not create a slice for a lone Claude desktop plumbing tool event", async () => {
     await runHook(
       {

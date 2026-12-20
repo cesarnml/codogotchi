@@ -1021,10 +1021,13 @@ function matchesThinkingCommand(command: string): boolean {
 // `mcp__ccd_session__*`, ...). The app invokes some of these itself, outside
 // any model turn and absent from the transcript, and Claude Code still fires
 // tool hooks for them. They are UI bookkeeping, never agent activity.
-const CLAUDE_DESKTOP_PLUMBING_TOOL_PREFIX = "mcp__ccd_";
+// `mcp__speakit__*` is the SpeakIt audio helper: it speaks, it doesn't act.
+const CLAUDE_DESKTOP_PLUMBING_TOOL_PREFIXES = ["mcp__ccd_", "mcp__speakit__"];
 
 export function isClaudeDesktopPlumbingTool(name: string): boolean {
-  return name.startsWith(CLAUDE_DESKTOP_PLUMBING_TOOL_PREFIX);
+  return CLAUDE_DESKTOP_PLUMBING_TOOL_PREFIXES.some((prefix) =>
+    name.startsWith(prefix),
+  );
 }
 
 function isWebSearchTool(name: string): boolean {
@@ -1584,20 +1587,38 @@ export function mergeStickyStamps(args: {
 // turn loses at most its first thinking tick, never a terminal state.
 const ANTIGRAVITY_TRAILING_STEP_WINDOW_MS = 5000;
 
+async function readSliceActivity(
+  home: string,
+  origin: SourceEventOrigin,
+  sessionId: string,
+): Promise<{ state?: string; sourceKind?: string }> {
+  try {
+    const raw = await readFile(sliceFilePath(home, origin, sessionId), "utf8");
+    const parsed = JSON.parse(raw) as {
+      activity_state?: unknown;
+      source_event?: { kind?: unknown };
+    };
+    return {
+      state:
+        typeof parsed.activity_state === "string"
+          ? parsed.activity_state
+          : undefined,
+      sourceKind:
+        typeof parsed.source_event?.kind === "string"
+          ? parsed.source_event.kind
+          : undefined,
+    };
+  } catch {
+    return {};
+  }
+}
+
 async function readSliceActivityState(
   home: string,
   origin: SourceEventOrigin,
   sessionId: string,
 ): Promise<string | undefined> {
-  try {
-    const raw = await readFile(sliceFilePath(home, origin, sessionId), "utf8");
-    const parsed = JSON.parse(raw) as { activity_state?: unknown };
-    return typeof parsed.activity_state === "string"
-      ? parsed.activity_state
-      : undefined;
-  } catch {
-    return undefined;
-  }
+  return (await readSliceActivity(home, origin, sessionId)).state;
 }
 
 async function isTrailingStepAfterTerminalWrite(
@@ -1942,6 +1963,28 @@ export async function runHook(
       )) !== "waiting_for_input"
     ) {
       return;
+    }
+
+    // Post-Stop guard: after a turn ends, the app and MCP servers keep firing
+    // tool events of their own (e.g. `mcp__claude-artifacts__db_get`). They
+    // would overwrite standby with a phantom active state that nothing clears.
+    // Drop MCP tool events while the slice sits on standby from a session_end.
+    // A real next turn starts with prompt_submit, which changes the slice's
+    // last event and ends the guard. Permission gates still go through.
+    if (
+      origin === "claude_code" &&
+      classified.sourceEvent.kind === "tool_use" &&
+      classified.sourceEvent.name.startsWith("mcp__") &&
+      activityState !== "waiting_for_input"
+    ) {
+      const slice = await readSliceActivity(
+        opts.home,
+        origin,
+        sessionId ?? "default",
+      );
+      if (slice.state === "standby" && slice.sourceKind === "session_end") {
+        return;
+      }
     }
 
     // Explicit session_end signal from any platform: delete the origin/session
