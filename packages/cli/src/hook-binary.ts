@@ -1982,7 +1982,12 @@ export async function runHook(
         origin,
         sessionId ?? "default",
       );
-      if (slice.state === "standby" && slice.sourceKind === "session_end") {
+      // Standby decays to idle within seconds while source_event stays
+      // session_end, so the guard must cover both.
+      if (
+        (slice.state === "standby" || slice.state === "idle") &&
+        slice.sourceKind === "session_end"
+      ) {
         return;
       }
     }

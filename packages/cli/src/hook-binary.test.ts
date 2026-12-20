@@ -1404,6 +1404,23 @@ describe("runHook", () => {
       expect(state.updated_at).toBe(FIXED_NOW.toISOString());
     });
 
+    it("ignores an MCP tool event after the app decays the slice to idle", async () => {
+      await stop();
+      const file = sliceFilePath(home, "claude_code", session_id);
+      const slice = JSON.parse(readFileSync(file, "utf8"));
+      slice.activity_state = "idle";
+      writeFileSync(file, JSON.stringify(slice));
+      await runHook(
+        {
+          hook_event_name: "PreToolUse",
+          session_id,
+          tool_name: "mcp__claude-artifacts__db_get",
+        } as HookInput,
+        { home, now: later() },
+      );
+      expect(readState(home).activity_state).toBe("idle");
+    });
+
     it("lets the same tool through after a new prompt", async () => {
       await stop();
       await runHook(
