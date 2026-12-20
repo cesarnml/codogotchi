@@ -38,23 +38,12 @@ Before committing: run `bun run format` **first**, then stage, then commit. Use 
 
 <!-- soa:end -->
 
-## Standard Delivery Workflow
+## Delivery Workflow
 
-The default for every change, unless the developer says otherwise:
+The global default delivery workflow (`~/.claude/CLAUDE.md`: main, review cycle, gate, commit and push, release) applies. What is specific here:
 
-1. **Implement directly on `main`** (no branch, no PR). Tests with the change.
-2. **Review cycle** for anything beyond a trivial fix. Run two adversarial reviews in parallel on the uncommitted diff:
-   - Claude subagent: Sonnet, medium effort.
-   - Codex CLI: `codex exec -m gpt-6-luna -c model_reasoning_effort="max" --sandbox read-only -C <repo> "<prompt>" < /dev/null` (fall back to `xhigh` if `max` is rejected; the `< /dev/null` matters, or it waits on stdin).
-   - On the Air, `codex` isn't on PATH: use `/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex`, or the `codex@openai-codex` plugin's `codex:codex-rescue` agent.
-   - If one runner fails, carry on with the other.
-   - Patch the findings that are worth it. Run another cycle only when the patches had a large blast radius. Be practical, not paranoid: stop once the change is solid.
-   - **Skip the review cycle** for small, obvious bug fixes and simple UI/UX tweaks. Use judgment when the developer doesn't say.
-3. **Gate:** `bun run format` → `bun run verify:quiet` → `bun run test` → `bun run mac:test`.
-4. **Commit and push to `main`.**
-5. **Release:** bump the version as the change warrants, then install and publish (see Release below).
-
-Run the agreed sequence end to end without stopping to report between steps. Pause only for a real blocker or a scope-changing finding. Stage by explicit path, never `git add -A` (Codex may be editing the same checkout). Leave `main` clean. Never `pkill`/`killall` with broad patterns.
+- **Gate:** `bun run format` → `bun run verify:quiet` → `bun run test` → `bun run mac:test`.
+- **Release:** every change ships as a release, per Release below.
 
 **Machines:** development happens on the MBP16. The Air keeps a checkout at `/Users/m1/code/codogotchi` that only rarely gets work. Both machines read this file, so workflow changes belong here, not in per-machine memory. After pushing, fast-forward the Air's checkout (`ssh air 'cd ~/code/codogotchi && git pull --ff-only'`) when it is clean.
 
