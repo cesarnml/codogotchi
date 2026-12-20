@@ -3,7 +3,7 @@ import AppKit
 /// Constructs the menu attached to the menu-bar `NSStatusItem`.
 ///
 /// Layout: a disabled "Codogotchi" header, a separator, the dynamic pet
-/// section, "Show/Hide All Pets", "Pets" (jumps to Settings > Pet),
+/// section, "Show/Hide All Pets", "Purge All Sessions", "Pets" (jumps to Settings > Pet),
 /// "Customization" (jumps to Settings > Customization), "Sessions" (jumps to
 /// Settings > Sessions), "RPG" (jumps to Settings > RPG), "Settings", and
 /// "Quit Codogotchi".
@@ -47,6 +47,7 @@ final class MenubarMenu: NSObject {
 	static let openCustomizationTitle = "Open Customization…"
 	static let showAllPetsTitle = "Show All Pets"
 	static let hideAllPetsTitle = "Hide All Pets"
+	static let purgeAllSessionsTitle = "Purge All Sessions"
 	static let petsTitle = "Pets"
 	static let customizationTitle = "Customization"
 	static let sessionsTitle = "Sessions"
@@ -150,6 +151,14 @@ final class MenubarMenu: NSObject {
 		)
 		hideAllItem.target = self
 		menu.addItem(hideAllItem)
+
+		let purgeAllItem = NSMenuItem(
+			title: Self.purgeAllSessionsTitle,
+			action: #selector(purgeAllSessions(_:)),
+			keyEquivalent: ""
+		)
+		purgeAllItem.target = self
+		menu.addItem(purgeAllItem)
 
 		menu.addItem(.separator())
 
@@ -317,6 +326,29 @@ final class MenubarMenu: NSObject {
 		for origin in pool.activeOrigins {
 			pool.setVisible(false, for: origin)
 		}
+		refreshFloatingPetMenuItemTitle()
+		refreshSessionsTab?()
+	}
+
+	/// Clears every floating panel and its session data in one go, so the
+	/// next genuine thread comes in clean. Same action, confirmation and
+	/// skip-confirmation setting as Settings → Sessions "Prune All Sessions".
+	/// A session that is still working reappears on its next hook event.
+	@MainActor
+	@objc func purgeAllSessions(_ sender: Any?) {
+		guard let viewModel = sessionsTabViewModel else { return }
+		PruneConfirmation.confirm(
+			messageText: PruneConfirmation.pruneAllSessionsMessage,
+			informativeText: PruneConfirmation.pruneAllSessionsInformative
+		) {
+			purgeAllSessionsConfirmed(viewModel: viewModel)
+		}
+	}
+
+	@MainActor
+	func purgeAllSessionsConfirmed(viewModel: SessionsTabViewModel) {
+		viewModel.refresh()
+		viewModel.pruneAllSessions()
 		refreshFloatingPetMenuItemTitle()
 		refreshSessionsTab?()
 	}

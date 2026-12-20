@@ -37,3 +37,26 @@ Before committing: run `bun run format` **first**, then stage, then commit. Use 
 **Orchestrator-written artifacts must be formatted before staging.** Files written by `bun run deliver` commands (review JSON, triage JSON, state files, handoffs) never pass through the editor and bypass format-on-save. Stage and commit them before running format and the next CI run will reformat them, leaving a trivially-dirty working tree. Always: format → stage → commit.
 
 <!-- soa:end -->
+
+## Standard Delivery Workflow
+
+The default for every change, unless the developer says otherwise:
+
+1. **Implement directly on `main`** (no branch, no PR). Tests with the change.
+2. **Review cycle** for anything beyond a trivial fix. Run two adversarial reviews in parallel on the uncommitted diff:
+   - Claude subagent: Sonnet, medium effort.
+   - Codex CLI: `codex exec -m gpt-6-luna -c model_reasoning_effort="max" --sandbox read-only -C <repo> "<prompt>" < /dev/null` (fall back to `xhigh` if `max` is rejected; the `< /dev/null` matters, or it waits on stdin).
+   - If one runner fails, carry on with the other.
+   - Patch the findings that are worth it. Run another cycle only when the patches had a large blast radius. Be practical, not paranoid: stop once the change is solid.
+   - **Skip the review cycle** for small, obvious bug fixes and simple UI/UX tweaks. Use judgment when the developer doesn't say.
+3. **Gate:** `bun run format` → `bun run verify:quiet` → `bun run test` → `bun run mac:test`.
+4. **Commit and push to `main`.**
+5. **Release:** bump the version as the change warrants, then install and publish (see Release below).
+
+## Release
+
+1. Bump `CFBundleShortVersionString` (semver: patch for fixes, minor for features) and increment `CFBundleVersion` in `apps/menubar/Info.plist`. Commit as `chore(release): vX.Y.Z`.
+2. `APPLE_CODE_SIGN_IDENTITY="Developer ID Application: Cesar Napoleon Mejia Leiva (928CA6F2BP)" APPLE_NOTARY_PROFILE=speakit bash scripts/package-dmg.sh` builds, signs, notarizes and staples `builds/Codogotchi.dmg`. There is no `.env` or `codogotchi-notary` profile on the MBP16; the `speakit` profile is the same team.
+3. Install locally: quit Codogotchi, replace `/Applications/Codogotchi.app` with the app from the DMG, relaunch.
+4. `git tag vX.Y.Z && git push origin vX.Y.Z`, then `gh release create vX.Y.Z builds/Codogotchi.dmg`.
+5. Appcast: add a new `<item>` to `web/public/appcast.xml` signed with Sparkle's `sign_update` (`--account <acct>`). The Codogotchi EdDSA private key (public `YCLg2Rv…` in `Info.plist`) is **not** in the MBP16's or the Air's keychain as of 2026-12-20; only the KhunSpeak (`ed25519`) and `media-claw` keys are. Never sign with those. Without the right key, publish the GitHub release and leave the appcast alone. `scripts/generate-appcast.sh` needs `~/.codogotchi-release-archive/` with every past DMG, and that archive isn't on the MBP16, so prepend the item by hand instead of regenerating. Commit and push; Vercel deploys it to https://codogotchi.app/appcast.xml.

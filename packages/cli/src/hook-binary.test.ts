@@ -1357,6 +1357,82 @@ describe("runHook", () => {
     expect(readState(home).activity_state).toBe("reading");
   });
 
+  // The Claude desktop app fires `mcp__ccd_view__get_layout` on its own,
+  // minutes after a turn's Stop. Written through, it pinned finished sessions
+  // on "Web Search" forever and resurrected purged panels.
+  it("ignores a Claude desktop plumbing tool event after Stop", async () => {
+    const session_id = "99098cc9-e700-46af-aae2-2ef5dc30117d";
+    await runHook({ hook_event_name: "Stop", session_id } as HookInput, {
+      home,
+      now: FIXED_NOW,
+    });
+    const later = new Date(FIXED_NOW.getTime() + 220_000);
+    await runHook(
+      {
+        hook_event_name: "PreToolUse",
+        session_id,
+        tool_name: "mcp__ccd_view__get_layout",
+      } as HookInput,
+      { home, now: later },
+    );
+    const state = readState(home);
+    expect(state.activity_state).toBe("standby");
+    expect(state.updated_at).toBe(FIXED_NOW.toISOString());
+  });
+
+  it("does not create a slice for a lone Claude desktop plumbing tool event", async () => {
+    await runHook(
+      {
+        hook_event_name: "PreToolUse",
+        session_id: "2bdb6d62-b6e6-4911-9ced-a91724ffbfa9",
+        tool_name: "mcp__ccd_turn__wrap_up",
+      } as HookInput,
+      { home, now: FIXED_NOW },
+    );
+    expect(
+      existsSync(
+        sliceFilePath(
+          home,
+          "claude_code",
+          "2bdb6d62-b6e6-4911-9ced-a91724ffbfa9",
+        ),
+      ),
+    ).toBe(false);
+  });
+
+  it("lets a ccd tool's completion clear its own permission wait", async () => {
+    const session_id = "2bdb6d62-b6e6-4911-9ced-a91724ffbfa9";
+    await runHook(
+      {
+        hook_event_name: "PermissionRequest",
+        session_id,
+        tool_name: "mcp__ccd_session__start_session",
+      } as HookInput,
+      { home, now: FIXED_NOW },
+    );
+    await runHook(
+      {
+        hook_event_name: "PostToolUse",
+        session_id,
+        tool_name: "mcp__ccd_session__start_session",
+      } as HookInput,
+      { home, now: new Date(FIXED_NOW.getTime() + 5_000) },
+    );
+    expect(readState(home).activity_state).toBe("thinking");
+  });
+
+  it("still records a permission gate on a Claude desktop plumbing tool", async () => {
+    await runHook(
+      {
+        hook_event_name: "PermissionRequest",
+        session_id: "2bdb6d62-b6e6-4911-9ced-a91724ffbfa9",
+        tool_name: "mcp__ccd_session__start_session",
+      } as HookInput,
+      { home, now: FIXED_NOW },
+    );
+    expect(readState(home).activity_state).toBe("waiting_for_input");
+  });
+
   it("writes STATE_JSON_SCHEMA_VERSION for a Stop event", async () => {
     await runHook({ hook_event_name: "Stop" } as HookInput, {
       home,
@@ -1770,7 +1846,7 @@ describe("P7.02 §7 pure classifier", () => {
     ).toBe("web_search");
   });
 
-  it("classifies MCP tools (mcp__ prefix) as web_search", () => {
+  it("classifies docs/web MCP tools as web_search", () => {
     expect(
       classifyEvent(
         {
@@ -1781,6 +1857,124 @@ describe("P7.02 §7 pure classifier", () => {
         { readRun: 0 },
       ).state,
     ).toBe("web_search");
+  });
+
+  describe("MCP tools by intent (replayed from state-transitions.log)", () => {
+    const cases: Array<[string, string]> = [
+      ["mcp__Claude_Browser__navigate", "web_search"],
+      ["mcp__claude-in-chrome__computer", "web_search"],
+      ["mcp__318c9c62__search_threads", "web_search"],
+      ["mcp__claude-artifacts__publish_files", "implementing"],
+      ["mcp__claude-artifacts__db_write", "implementing"],
+      ["mcp__computer-use__app_click", "implementing"],
+      ["mcp__Claude_Code_iOS_Simulator__control", "implementing"],
+      ["mcp__terminal__run_in_terminal", "implementing"],
+      ["mcp__claude-artifacts__get_artifact", "thinking"],
+      ["mcp__computer-use__app_screenshot", "thinking"],
+      ["mcp__terminal__read_terminal", "thinking"],
+      ["mcp__Claude_Browser__computer", "web_search"],
+      ["mcp__browser__click", "implementing"],
+    ];
+    for (const [name, expected] of cases) {
+      it(`${name} -> ${expected}`, () => {
+        expect(
+          classifyEvent(
+            { origin: "claude_code", kind: "tool_use", name },
+            { readRun: 0 },
+          ).state,
+        ).toBe(expected);
+      });
+    }
+  });
+
+  describe("Bash classification fixes (replayed from state-transitions.log)", () => {
+    const bash = (command: string) =>
+      classifyEvent(
+        { origin: "claude_code", kind: "tool_use", name: "Bash", command },
+        { readRun: 0 },
+      ).state;
+
+    it("file-writing cat heredoc is implementing", () => {
+      expect(bash("cat > notes.md <<'EOF'\nhello\nEOF")).toBe("implementing");
+      expect(bash("cat >> log.txt <<EOF\nx\nEOF")).toBe("implementing");
+    });
+
+    it("mkdir / mv / sed -i in a compound read are implementing", () => {
+      expect(bash("mkdir -p out && ls out")).toBe("implementing");
+      expect(bash("mv a.png shots/ && ls ~/Desktop | grep -ci shot")).toBe(
+        "implementing",
+      );
+      expect(bash("sed -i '' 's/a/b/' f.ts && grep -n b f.ts")).toBe(
+        "implementing",
+      );
+    });
+
+    it("fd redirects and /dev/null are not writes", () => {
+      expect(bash("ls missing 2>/dev/null")).toBe("thinking");
+      expect(bash("cat f.txt 2>&1 | head")).toBe("thinking");
+      expect(bash("grep -rn foo src > /dev/null")).toBe("searching");
+      expect(bash('grep -n "a > b" f.ts')).toBe("searching");
+    });
+
+    it("a leading grep is the command, not a pipe filter", () => {
+      expect(
+        bash(
+          'n=$(grep -n "function markSvg" hooks/register.tsx | head -1 | cut -d: -f1); sed -n "$((n-4)),$((n+30))p" hooks/register.tsx',
+        ),
+      ).toBe("searching");
+      expect(
+        bash(
+          "cd skill 2>/dev/null || { ls -d x/*/skill | tail -1; exit; }; grep -nE 'fetch' types/cc.d.ts | head",
+        ),
+      ).toBe("searching");
+    });
+
+    it("tee and stderr-to-file are writes", () => {
+      expect(bash("cat source.txt | tee copy.txt")).toBe("implementing");
+      expect(bash("rg needle src 2>errors.log")).toBe("implementing");
+      expect(bash("rg needle src 2>&1 | head")).toBe("searching");
+    });
+
+    it("here-strings and unterminated heredocs do not swallow commands", () => {
+      expect(bash("cat <<< hello\nrm x")).toBe("implementing");
+      expect(bash("echo '<<EOF'\nmkdir x")).toBe("implementing");
+      expect(bash("cat <<END-OF-FILE\nx\nEND-OF-FILE\nrm old.json")).toBe(
+        "implementing",
+      );
+      expect(bash("cat <<EOF\nrm never-ends")).toBe("implementing");
+    });
+
+    it("subshell wrappers lose their closing paren", () => {
+      expect(bash("x=$(ls)")).toBe("thinking");
+      expect(bash("(ls)")).toBe("thinking");
+    });
+
+    it("bare variable assignments are neutral", () => {
+      expect(bash("T=/tmp/types/claude-code.d.ts; cat examples/band.tsx")).toBe(
+        "thinking",
+      );
+    });
+
+    it("heredoc bodies are not commands", () => {
+      expect(
+        bash(
+          "python3 - <<'EOF'\nimport os\ncat = 1\nEOF\ncd .. && (bun test 2>&1) | tail -8",
+        ),
+      ).toBe("testing");
+      expect(bash("python3 - <<'EOF'\nrm = 1\nEOF")).toBe("implementing");
+    });
+  });
+
+  it("does not classify Claude desktop plumbing (mcp__ccd_*) as web_search", () => {
+    expect(
+      classifyEvent(
+        {
+          hook_event_name: "PreToolUse",
+          tool_name: "mcp__ccd_view__get_layout",
+        } as HookInput,
+        { readRun: 0 },
+      ).state,
+    ).toBe("thinking");
   });
 
   it("classifies compound shell with git status as git_ops", () => {

@@ -819,12 +819,126 @@ export function shellCommandSegments(command: string): string[] {
   return segments.length > 0 ? segments : [command.trim()];
 }
 
+// Heredoc bodies are data (a Python script, a file being written), not shell
+// commands. Left in, their lines split on `\n` into fake segments and match
+// prefixes like `cat`/`grep`/`rm` at random.
+// `<<<` here-strings are excluded, and the delimiter is the whole word
+// (`END-OF-FILE`, not `END`). Matched on the line with quoted text blanked so
+// an `'<<EOF'` inside a string is not a heredoc.
+const HEREDOC_START = /(?<!<)<<(?!<)-?\s*(?:''|(['"]?)([A-Za-z_][\w.-]*)\1)/;
+
+function stripHeredocBodies(command: string): string {
+  const lines = command.split("\n");
+  const out: string[] = [];
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i] ?? "";
+    out.push(line);
+    i++;
+    const unquoted = line.replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, (q) =>
+      /^['"][A-Za-z_][\w.-]*['"]$/.test(q) ? q : "''",
+    );
+    const match = HEREDOC_START.exec(unquoted);
+    const terminator = match?.[2];
+    if (terminator === undefined) continue;
+    const end = lines.findIndex(
+      (candidate, index) => index >= i && candidate.trim() === terminator,
+    );
+    // No terminator: not a heredoc we understand, so keep the lines as
+    // commands rather than swallowing the rest of the script.
+    if (end === -1) continue;
+    i = end + 1;
+  }
+  return out.join("\n");
+}
+
+// `VAR=value` alone sets a variable; `VAR=$(cmd ...` wraps the real command.
+const BARE_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|[^\s$(]*)$/;
+const SUBSHELL_ASSIGNMENT_PREFIX = /^(?:[A-Za-z_][A-Za-z0-9_]*=)?\$?\(\s*/;
+
+function unwrapClassificationSegment(segment: string): string {
+  const unwrapped = segment.replace(SUBSHELL_ASSIGNMENT_PREFIX, "").trim();
+  if (unwrapped === segment.trim()) return unwrapped;
+  // `$(ls)` / `(ls)`: drop the subshell's own closing paren.
+  return unwrapped.replace(/\)\s*$/, "").trim();
+}
+
+/**
+ * Segments for intent matching. Unlike `shellCommandSegments`, an output
+ * filter (`grep`, `head`, `sed`, ...) is dropped only when it is a later pipe
+ * stage reading another command's output; as the first stage, or on its own,
+ * it is the command itself.
+ */
 function classificationSegments(command: string): string[] {
-  const segments = shellCommandSegments(command);
-  const nonFilters = segments.filter(
-    (segment) => !isPipeOutputFilterSegment(segment.trimStart()),
+  return segmentCommand(command).kept;
+}
+
+function segmentCommand(command: string): { all: string[]; kept: string[] } {
+  const all: string[] = [];
+  const kept: string[] = [];
+  for (const part of stripHeredocBodies(command).split(
+    SEQUENTIAL_COMMAND_SPLIT,
+  )) {
+    const trimmedPart = part.trim();
+    if (trimmedPart.length === 0) continue;
+    splitShellPipes(trimmedPart).forEach((pipeSegment, stage) => {
+      const normalized = unwrapClassificationSegment(pipeSegment.trim());
+      if (
+        normalized.length === 0 ||
+        isNeutralShellSegment(normalized) ||
+        BARE_ASSIGNMENT.test(normalized)
+      ) {
+        return;
+      }
+      all.push(normalized);
+      if (stage > 0 && isPipeOutputFilterSegment(normalized)) return;
+      kept.push(normalized);
+    });
+  }
+  if (all.length === 0)
+    return { all: [command.trim()], kept: [command.trim()] };
+  return { all, kept: kept.length > 0 ? kept : all };
+}
+
+// Commands that change the filesystem. Any such segment makes the whole
+// compound command implementing, ahead of the read-only buckets.
+const MUTATING_BASH_PREFIXES = [
+  "mkdir",
+  "rm",
+  "rmdir",
+  "mv",
+  "cp",
+  "touch",
+  "chmod",
+  "chown",
+  "ln",
+  "rsync",
+  "tee",
+  "truncate",
+  "patch",
+];
+
+function stripQuotedText(segment: string): string {
+  return segment.replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, "''");
+}
+
+// `>`, `>>`, `2>` or `2>>` onto a file. Skips fd duplication (`2>&1`),
+// `&>`, process substitution and `/dev/null`.
+const FILE_REDIRECT =
+  /(?:^|[^&<>0-9])\d*>>?(?![&>(])\s*(?!\/dev\/null(?:\s|$))[^\s&|;)]/;
+
+function matchesMutatingSegment(trimmed: string): boolean {
+  if (matchesPrefixWithBoundary(MUTATING_BASH_PREFIXES, trimmed)) return true;
+  if (trimmed.startsWith("sed") && !matchesSedReadOnly(trimmed)) return true;
+  return FILE_REDIRECT.test(stripQuotedText(trimmed));
+}
+
+// Checked over every pipe stage: `cmd | tee out.txt` writes even though
+// `tee` is an output filter for the other buckets.
+function matchesMutatingCommand(command: string): boolean {
+  return segmentCommand(command).all.some((segment) =>
+    matchesMutatingSegment(segment.trimStart()),
   );
-  return nonFilters.length > 0 ? nonFilters : segments;
 }
 
 function matchesTestRunnerSegment(trimmed: string): boolean {
@@ -903,9 +1017,37 @@ function matchesThinkingCommand(command: string): boolean {
   );
 }
 
+// Claude desktop app plumbing (`mcp__ccd_view__get_layout`, `mcp__ccd_turn__*`,
+// `mcp__ccd_session__*`, ...). The app invokes some of these itself, outside
+// any model turn and absent from the transcript, and Claude Code still fires
+// tool hooks for them. They are UI bookkeeping, never agent activity.
+const CLAUDE_DESKTOP_PLUMBING_TOOL_PREFIX = "mcp__ccd_";
+
+export function isClaudeDesktopPlumbingTool(name: string): boolean {
+  return name.startsWith(CLAUDE_DESKTOP_PLUMBING_TOOL_PREFIX);
+}
+
 function isWebSearchTool(name: string): boolean {
-  if (WEB_SEARCH_TOOL_NAMES.has(name)) return true;
-  return name.startsWith("mcp__");
+  return WEB_SEARCH_TOOL_NAMES.has(name);
+}
+
+// MCP tools are `mcp__<server>__<tool>`. Only ones that look things up on the
+// web or in docs are web_search; ones that act (publish, click, send, run) are
+// implementing; anything else is generic thinking. Before this, every MCP tool
+// was web_search, so artifact publishes, computer-use clicks and simulator
+// taps all read as "Web Search".
+const MCP_WEB_PATTERN =
+  /search|fetch|docs?(?:\b|_|-|$)|web|browser|chrome|navigate|page|url|context7|research/i;
+const MCP_ACTION_PATTERN =
+  /(?:^|_|-)(?:create|write|update|publish|edit|delete|remove|send|reply|forward|click|type|tap|swipe|drag|scroll|key|launch|build|run|upload|apply|deploy|set|start|stop|install|batch|control|pronounce|book|move|merge|copy|form)(?:_|-|$)/i;
+
+function classifyMcpTool(name: string): ActivityState {
+  const server = name.split("__")[1] ?? "";
+  const tool = name.split("__").slice(2).join("__");
+  if (MCP_WEB_PATTERN.test(tool)) return "web_search";
+  if (MCP_ACTION_PATTERN.test(tool)) return "implementing";
+  if (MCP_WEB_PATTERN.test(server)) return "web_search";
+  return "thinking";
 }
 
 export function classifyEvent(
@@ -1047,6 +1189,9 @@ export function classifyEvent(
     if (isWebSearchTool(name)) {
       return { state: "web_search", sourceEvent, readRun: 0 };
     }
+    if (name.startsWith("mcp__") && !isClaudeDesktopPlumbingTool(name)) {
+      return { state: classifyMcpTool(name), sourceEvent, readRun: 0 };
+    }
     if (name === "Bash" || name === "Shell") {
       if (command === undefined) {
         return { state: "implementing", sourceEvent, readRun: 0 };
@@ -1059,6 +1204,9 @@ export function classifyEvent(
       }
       if (matchesVerifyingCommand(command)) {
         return { state: "verifying", sourceEvent, readRun: 0, command };
+      }
+      if (matchesMutatingCommand(command)) {
+        return { state: "implementing", sourceEvent, readRun: 0, command };
       }
       if (matchesSearchingCommand(command)) {
         return { state: "searching", sourceEvent, readRun: 0, command };
@@ -1436,6 +1584,22 @@ export function mergeStickyStamps(args: {
 // turn loses at most its first thinking tick, never a terminal state.
 const ANTIGRAVITY_TRAILING_STEP_WINDOW_MS = 5000;
 
+async function readSliceActivityState(
+  home: string,
+  origin: SourceEventOrigin,
+  sessionId: string,
+): Promise<string | undefined> {
+  try {
+    const raw = await readFile(sliceFilePath(home, origin, sessionId), "utf8");
+    const parsed = JSON.parse(raw) as { activity_state?: unknown };
+    return typeof parsed.activity_state === "string"
+      ? parsed.activity_state
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 async function isTrailingStepAfterTerminalWrite(
   home: string,
   origin: SourceEventOrigin,
@@ -1755,6 +1919,28 @@ export async function runHook(
       ))
     ) {
       await writeCounters(opts.home, { read_run: classified.readRun });
+      return;
+    }
+
+    // Claude desktop plumbing tool events carry no agent activity. The app
+    // fires some (e.g. `mcp__ccd_view__get_layout`) minutes after a turn's
+    // Stop; writing them would clobber standby with a phantom active state,
+    // refresh the slice's mtime, and resurrect panels the user just purged.
+    // Drop them without touching the slice or the read-run counter. A
+    // permission gate on one is still a real wait on the user, so keep it.
+    // Exception: when the slice is parked on `waiting_for_input` (an
+    // approved permission gate on a ccd tool), the follow-up event is the
+    // only thing that clears it, so let it through.
+    if (
+      classified.sourceEvent.kind === "tool_use" &&
+      isClaudeDesktopPlumbingTool(classified.sourceEvent.name) &&
+      activityState !== "waiting_for_input" &&
+      (await readSliceActivityState(
+        opts.home,
+        origin,
+        sessionId ?? "default",
+      )) !== "waiting_for_input"
+    ) {
       return;
     }
 

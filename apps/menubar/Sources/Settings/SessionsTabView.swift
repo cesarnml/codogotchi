@@ -307,37 +307,11 @@ final class SessionsTabView: NSView {
 		reload(viewModel: viewModel)
 	}
 
-	/// Same confirmation contract as the right-click "Prune Session" alert
-	/// (`FloatingPetPanel.presentPruneConfirmation`): skipped entirely once
-	/// `features.skip_prune_confirmation` is set, otherwise a destructive
-	/// alert with a "Do not show this warning again." checkbox that persists
-	/// the skip. Shared by the single-row Active prune and both bulk
-	/// Active-touching actions ("Prune All Active", "Prune All Sessions") —
-	/// Live/Archived rows are already non-rendered/idle, so their bulk
-	/// actions skip confirmation, matching the pre-existing "Prune All
-	/// Archived" affordance.
 	private func confirmDestructivePrune(
 		messageText: String, informativeText: String, onConfirm: () -> Void
 	) {
-		guard !PetConfig.resolvedSkipPruneConfirmation() else {
-			onConfirm()
-			return
-		}
-		let alert = NSAlert()
-		alert.messageText = messageText
-		alert.informativeText = informativeText
-		alert.addButton(withTitle: "Prune")
-		alert.addButton(withTitle: "Cancel")
-		alert.buttons.first?.hasDestructiveAction = true
-		let skipCheckbox = NSButton(
-			checkboxWithTitle: "Do not show this warning again.", target: nil, action: nil)
-		skipCheckbox.state = .off
-		alert.accessoryView = skipCheckbox
-		guard alert.runModal() == .alertFirstButtonReturn else { return }
-		if skipCheckbox.state == .on {
-			try? PetConfig.write(skipPruneConfirmation: true, to: PetConfig.configURL())
-		}
-		onConfirm()
+		PruneConfirmation.confirm(
+			messageText: messageText, informativeText: informativeText, onConfirm: onConfirm)
 	}
 
 	private func pruneActive(_ row: SessionRow) {
@@ -365,14 +339,56 @@ final class SessionsTabView: NSView {
 
 	private func pruneAllSessions() {
 		confirmDestructivePrune(
-			messageText: "Prune All Sessions",
-			informativeText:
-				"This destroys every Active, Live, and Archived session's data across every tier. This cannot be undone."
+			messageText: PruneConfirmation.pruneAllSessionsMessage,
+			informativeText: PruneConfirmation.pruneAllSessionsInformative
 		) { [weak self] in
 			guard let self else { return }
 			viewModel.pruneAllSessions()
 			reload(viewModel: viewModel)
 		}
+	}
+}
+
+/// Same confirmation contract as the right-click "Prune Session" alert
+/// (`FloatingPetPanel.presentPruneConfirmation`): skipped entirely once
+/// `features.skip_prune_confirmation` is set, otherwise a destructive
+/// alert with a "Do not show this warning again." checkbox that persists
+/// the skip. Shared by the Settings → Sessions single-row Active prune, its
+/// bulk Active-touching actions ("Prune All Active", "Prune All Sessions"),
+/// and the menu bar's "Purge All Sessions". Live/Archived rows are already
+/// non-rendered/idle, so their bulk actions skip confirmation, matching the
+/// pre-existing "Prune All Archived" affordance.
+enum PruneConfirmation {
+	static let pruneAllSessionsMessage = "Prune All Sessions"
+	static let pruneAllSessionsInformative =
+		"This destroys every Active, Live, and Archived session's data across every tier. This cannot be undone."
+
+	@MainActor
+	static func confirm(
+		messageText: String, informativeText: String, onConfirm: () -> Void
+	) {
+		guard !PetConfig.resolvedSkipPruneConfirmation() else {
+			onConfirm()
+			return
+		}
+		// LSUIElement app: from the menu bar, the alert would otherwise open
+		// behind the frontmost app. Only activate when an alert is shown.
+		NSApp.activate(ignoringOtherApps: true)
+		let alert = NSAlert()
+		alert.messageText = messageText
+		alert.informativeText = informativeText
+		alert.addButton(withTitle: "Prune")
+		alert.addButton(withTitle: "Cancel")
+		alert.buttons.first?.hasDestructiveAction = true
+		let skipCheckbox = NSButton(
+			checkboxWithTitle: "Do not show this warning again.", target: nil, action: nil)
+		skipCheckbox.state = .off
+		alert.accessoryView = skipCheckbox
+		guard alert.runModal() == .alertFirstButtonReturn else { return }
+		if skipCheckbox.state == .on {
+			try? PetConfig.write(skipPruneConfirmation: true, to: PetConfig.configURL())
+		}
+		onConfirm()
 	}
 }
 

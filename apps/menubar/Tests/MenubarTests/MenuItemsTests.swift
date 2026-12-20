@@ -22,7 +22,7 @@ final class MenuItemsTests: XCTestCase {
 	// separator, pets, customization, sessions, rpg, settings,
 	// checkForUpdates, separator, quit, hooksItem.
 	private static let petSectionStartIndex = 2
-	private static let fixedItemCount = 15
+	private static let fixedItemCount = 16
 	/// Pet-section items that exist regardless of how many pet rows render:
 	/// the "Active Pets" header plus the "Live Pets" and "Capped Sessions"
 	/// submenu items.
@@ -129,18 +129,19 @@ final class MenuItemsTests: XCTestCase {
 		XCTAssertTrue(menu.items[sepIndex].isSeparatorItem)
 		XCTAssertEqual(menu.items[trailingIndex(1, petItemCount: petItemCount)].title, MenubarMenu.showAllPetsTitle)
 		XCTAssertEqual(menu.items[trailingIndex(2, petItemCount: petItemCount)].title, MenubarMenu.hideAllPetsTitle)
-		XCTAssertTrue(menu.items[trailingIndex(3, petItemCount: petItemCount)].isSeparatorItem)
-		XCTAssertEqual(menu.items[trailingIndex(4, petItemCount: petItemCount)].title, MenubarMenu.petsTitle)
-		XCTAssertEqual(menu.items[trailingIndex(5, petItemCount: petItemCount)].title, MenubarMenu.customizationTitle)
-		XCTAssertEqual(menu.items[trailingIndex(6, petItemCount: petItemCount)].title, MenubarMenu.sessionsTitle)
-		XCTAssertEqual(menu.items[trailingIndex(7, petItemCount: petItemCount)].title, MenubarMenu.rpgTitle)
-		XCTAssertEqual(menu.items[trailingIndex(8, petItemCount: petItemCount)].title, MenubarMenu.settingsTitle)
-		XCTAssertEqual(menu.items[trailingIndex(9, petItemCount: petItemCount)].title, MenubarMenu.checkForUpdatesTitle)
-		XCTAssertTrue(menu.items[trailingIndex(10, petItemCount: petItemCount)].isSeparatorItem)
-		XCTAssertEqual(menu.items[trailingIndex(11, petItemCount: petItemCount)].title, MenubarMenu.quitTitle)
-		XCTAssertEqual(menu.items[trailingIndex(12, petItemCount: petItemCount)].title, MenubarMenu.hooksNotActiveTitle)
+		XCTAssertEqual(menu.items[trailingIndex(3, petItemCount: petItemCount)].title, MenubarMenu.purgeAllSessionsTitle)
+		XCTAssertTrue(menu.items[trailingIndex(4, petItemCount: petItemCount)].isSeparatorItem)
+		XCTAssertEqual(menu.items[trailingIndex(5, petItemCount: petItemCount)].title, MenubarMenu.petsTitle)
+		XCTAssertEqual(menu.items[trailingIndex(6, petItemCount: petItemCount)].title, MenubarMenu.customizationTitle)
+		XCTAssertEqual(menu.items[trailingIndex(7, petItemCount: petItemCount)].title, MenubarMenu.sessionsTitle)
+		XCTAssertEqual(menu.items[trailingIndex(8, petItemCount: petItemCount)].title, MenubarMenu.rpgTitle)
+		XCTAssertEqual(menu.items[trailingIndex(9, petItemCount: petItemCount)].title, MenubarMenu.settingsTitle)
+		XCTAssertEqual(menu.items[trailingIndex(10, petItemCount: petItemCount)].title, MenubarMenu.checkForUpdatesTitle)
+		XCTAssertTrue(menu.items[trailingIndex(11, petItemCount: petItemCount)].isSeparatorItem)
+		XCTAssertEqual(menu.items[trailingIndex(12, petItemCount: petItemCount)].title, MenubarMenu.quitTitle)
+		XCTAssertEqual(menu.items[trailingIndex(13, petItemCount: petItemCount)].title, MenubarMenu.hooksNotActiveTitle)
 		XCTAssertTrue(
-			menu.items[trailingIndex(12, petItemCount: petItemCount)].isHidden,
+			menu.items[trailingIndex(13, petItemCount: petItemCount)].isHidden,
 			"Hooks not active item should start hidden")
 	}
 
@@ -196,7 +197,7 @@ final class MenuItemsTests: XCTestCase {
 		var openedTab: SettingsTab??
 		let builder = MenubarMenu(terminate: {}, openSettings: { openedTab = $0 })
 		let menu = builder.build()
-		let petsItem = menu.items[trailingIndex(4, petItemCount: Self.singleRowSectionCount)]
+		let petsItem = menu.items[trailingIndex(5, petItemCount: Self.singleRowSectionCount)]
 		XCTAssertEqual(petsItem.title, MenubarMenu.petsTitle)
 		XCTAssertTrue(petsItem.isEnabled)
 
@@ -210,14 +211,14 @@ final class MenuItemsTests: XCTestCase {
 	func testPetsItemIsDisabledWhenCallbackIsNil() {
 		let builder = MenubarMenu(terminate: {})
 		let menu = builder.build()
-		XCTAssertFalse(menu.items[trailingIndex(4, petItemCount: Self.singleRowSectionCount)].isEnabled)
+		XCTAssertFalse(menu.items[trailingIndex(5, petItemCount: Self.singleRowSectionCount)].isEnabled)
 	}
 
 	func testCustomizationItemInvokesOpenSettingsWithCustomizationTab() {
 		var openedTab: SettingsTab??
 		let builder = MenubarMenu(terminate: {}, openSettings: { openedTab = $0 })
 		let menu = builder.build()
-		let customizationIndex = trailingIndex(5, petItemCount: Self.singleRowSectionCount)
+		let customizationIndex = trailingIndex(6, petItemCount: Self.singleRowSectionCount)
 		let customizationItem = menu.items[customizationIndex]
 		XCTAssertEqual(customizationItem.title, MenubarMenu.customizationTitle)
 		XCTAssertTrue(customizationItem.isEnabled)
@@ -232,14 +233,14 @@ final class MenuItemsTests: XCTestCase {
 	func testCustomizationItemIsDisabledWhenCallbackIsNil() {
 		let builder = MenubarMenu(terminate: {})
 		let menu = builder.build()
-		XCTAssertFalse(menu.items[trailingIndex(5, petItemCount: Self.singleRowSectionCount)].isEnabled)
+		XCTAssertFalse(menu.items[trailingIndex(6, petItemCount: Self.singleRowSectionCount)].isEnabled)
 	}
 
 	func testSessionsItemInvokesOpenSettingsWithSessionsTab() {
 		var openedTab: SettingsTab??
 		let builder = MenubarMenu(terminate: {}, openSettings: { openedTab = $0 })
 		let menu = builder.build()
-		let sessionsIndex = trailingIndex(6, petItemCount: Self.singleRowSectionCount)
+		let sessionsIndex = trailingIndex(7, petItemCount: Self.singleRowSectionCount)
 		let sessionsItem = menu.items[sessionsIndex]
 		XCTAssertEqual(sessionsItem.title, MenubarMenu.sessionsTitle)
 		XCTAssertTrue(sessionsItem.isEnabled)
@@ -254,14 +255,14 @@ final class MenuItemsTests: XCTestCase {
 	func testSessionsItemIsDisabledWhenCallbackIsNil() {
 		let builder = MenubarMenu(terminate: {})
 		let menu = builder.build()
-		XCTAssertFalse(menu.items[trailingIndex(6, petItemCount: Self.singleRowSectionCount)].isEnabled)
+		XCTAssertFalse(menu.items[trailingIndex(7, petItemCount: Self.singleRowSectionCount)].isEnabled)
 	}
 
 	func testRPGItemInvokesOpenSettingsWithRPGTab() {
 		var openedTab: SettingsTab??
 		let builder = MenubarMenu(terminate: {}, openSettings: { openedTab = $0 })
 		let menu = builder.build()
-		let rpgIndex = trailingIndex(7, petItemCount: Self.singleRowSectionCount)
+		let rpgIndex = trailingIndex(8, petItemCount: Self.singleRowSectionCount)
 		let rpgItem = menu.items[rpgIndex]
 		XCTAssertEqual(rpgItem.title, MenubarMenu.rpgTitle)
 		XCTAssertTrue(rpgItem.isEnabled)
@@ -276,14 +277,14 @@ final class MenuItemsTests: XCTestCase {
 	func testRPGItemIsDisabledWhenCallbackIsNil() {
 		let builder = MenubarMenu(terminate: {})
 		let menu = builder.build()
-		XCTAssertFalse(menu.items[trailingIndex(7, petItemCount: Self.singleRowSectionCount)].isEnabled)
+		XCTAssertFalse(menu.items[trailingIndex(8, petItemCount: Self.singleRowSectionCount)].isEnabled)
 	}
 
 	func testSettingsItemInvokesOpenSettingsWithGeneralTab() {
 		var openedTab: SettingsTab??
 		let builder = MenubarMenu(terminate: {}, openSettings: { openedTab = $0 })
 		let menu = builder.build()
-		let settingsIndex = trailingIndex(8, petItemCount: Self.singleRowSectionCount)
+		let settingsIndex = trailingIndex(9, petItemCount: Self.singleRowSectionCount)
 		let settingsItem = menu.items[settingsIndex]
 		XCTAssertEqual(settingsItem.title, MenubarMenu.settingsTitle)
 		XCTAssertTrue(settingsItem.isEnabled)
@@ -298,14 +299,14 @@ final class MenuItemsTests: XCTestCase {
 	func testSettingsItemIsDisabledWhenCallbackIsNil() {
 		let builder = MenubarMenu(terminate: {})
 		let menu = builder.build()
-		XCTAssertFalse(menu.items[trailingIndex(8, petItemCount: Self.singleRowSectionCount)].isEnabled)
+		XCTAssertFalse(menu.items[trailingIndex(9, petItemCount: Self.singleRowSectionCount)].isEnabled)
 	}
 
 	func testQuitCodogotchiActionInvokesTerminationSpy() {
 		var terminationCount = 0
 		let builder = MenubarMenu(terminate: { terminationCount += 1 })
 		let menu = builder.build()
-		let quitItem = menu.items[trailingIndex(11, petItemCount: Self.singleRowSectionCount)]
+		let quitItem = menu.items[trailingIndex(12, petItemCount: Self.singleRowSectionCount)]
 
 		guard let action = quitItem.action, let target = quitItem.target else {
 			return XCTFail("Quit Codogotchi menu item must have an action and target")
@@ -758,6 +759,49 @@ final class MenuItemsTests: XCTestCase {
 			XCTAssertTrue(
 				viewModel.activeRows.isEmpty, "mode \(mode): pruned winner must leave Active empty")
 		}
+	}
+
+	/// Menu bar "Purge All Sessions" clears rendered, live and archived
+	/// slices in one pass (the Settings → Sessions "Prune All Sessions"
+	/// primitive), so stale panels can't linger.
+	func testPurgeAllSessionsDeletesEveryTiersSlices() throws {
+		let dir = try makeTempStateDir()
+		try writeSlice(named: "codex:winner.json", in: dir, age: 30)
+		try writeSlice(named: "codex:older.json", in: dir, age: 60)
+		try writeSlice(named: "claude_code:archived.json", in: dir, age: 3 * 60 * 60)
+		let customization = CustomizationSnapshot(
+			platformModes: ["codex": .own], idleDismissTtlSeconds: 300,
+			menubarIconMonochrome: false, combinedMinimalistEnabled: false,
+			minimalistBadgeScale: 1.0, sessionPetsEnabled: ["codex": true],
+			sessionCap: ["codex": 2], idleImpatientSeconds: 300,
+			idleFrustratedSeconds: 600, evictSessionPetsEnabled: true)
+		let pool = FloatingPetWindowPool(
+			customizationReader: { customization },
+			windowFactory: { _, _ in StubWindow() })
+		let perSession: [String: StateSnapshot] = [
+			"codex:winner": StateSnapshot(
+				schemaVersion: EXPECTED_STATE_SCHEMA_VERSION, activityState: .implementing,
+				updatedAt: "2026-07-01T10:00:01.000Z", sourceEvent: nil, attention: nil),
+		]
+		let resolution = resolveRenderKeys(perSession: perSession, customization: customization)
+		pool.update(snapshot: PerPlatformSnapshot(
+			perPlatform: resolution.states, gateBadges: [:], rpgSnapshot: .safeDefault,
+			renderKeyIdentities: resolution.identities))
+		let viewModel = SessionsTabViewModel(stateDirectoryPath: dir, pool: pool)
+		var sessionsTabRefreshes = 0
+		let builder = MenubarMenu(
+			terminate: {}, floatingPetPool: pool, sessionsTabViewModel: viewModel,
+			refreshSessionsTab: { sessionsTabRefreshes += 1 })
+		_ = builder.build()
+
+		builder.purgeAllSessionsConfirmed(viewModel: viewModel)
+
+		let remaining = try FileManager.default.contentsOfDirectory(atPath: dir)
+			.filter { $0.hasSuffix(".json") }
+		XCTAssertEqual(remaining, [], "Purge All Sessions must leave no session slices behind")
+		XCTAssertTrue(viewModel.activeRows.isEmpty)
+		XCTAssertTrue(viewModel.liveRows.isEmpty)
+		XCTAssertEqual(sessionsTabRefreshes, 1)
 	}
 
 	func testSessionsOnKeepsPerThreadActiveAndLiveTitles() throws {
