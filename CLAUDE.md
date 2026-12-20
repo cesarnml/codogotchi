@@ -46,6 +46,7 @@ The default for every change, unless the developer says otherwise:
 2. **Review cycle** for anything beyond a trivial fix. Run two adversarial reviews in parallel on the uncommitted diff:
    - Claude subagent: Sonnet, medium effort.
    - Codex CLI: `codex exec -m gpt-6-luna -c model_reasoning_effort="max" --sandbox read-only -C <repo> "<prompt>" < /dev/null` (fall back to `xhigh` if `max` is rejected; the `< /dev/null` matters, or it waits on stdin).
+   - On the Air, `codex` isn't on PATH: use `/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex`, or the `codex@openai-codex` plugin's `codex:codex-rescue` agent.
    - If one runner fails, carry on with the other.
    - Patch the findings that are worth it. Run another cycle only when the patches had a large blast radius. Be practical, not paranoid: stop once the change is solid.
    - **Skip the review cycle** for small, obvious bug fixes and simple UI/UX tweaks. Use judgment when the developer doesn't say.
@@ -53,10 +54,17 @@ The default for every change, unless the developer says otherwise:
 4. **Commit and push to `main`.**
 5. **Release:** bump the version as the change warrants, then install and publish (see Release below).
 
+Run the agreed sequence end to end without stopping to report between steps. Pause only for a real blocker or a scope-changing finding. Stage by explicit path, never `git add -A` (Codex may be editing the same checkout). Leave `main` clean. Never `pkill`/`killall` with broad patterns.
+
+**Machines:** development happens on the MBP16. The Air keeps a checkout at `/Users/m1/code/codogotchi` that only rarely gets work. Both machines read this file, so workflow changes belong here, not in per-machine memory. After pushing, fast-forward the Air's checkout (`ssh air 'cd ~/code/codogotchi && git pull --ff-only'`) when it is clean.
+
 ## Release
 
 1. Bump `CFBundleShortVersionString` (semver: patch for fixes, minor for features) and increment `CFBundleVersion` in `apps/menubar/Info.plist`. Commit as `chore(release): vX.Y.Z`.
 2. `APPLE_CODE_SIGN_IDENTITY="Developer ID Application: Cesar Napoleon Mejia Leiva (928CA6F2BP)" APPLE_NOTARY_PROFILE=speakit bash scripts/package-dmg.sh` builds, signs, notarizes and staples `builds/Codogotchi.dmg`. There is no `.env` or `codogotchi-notary` profile on the MBP16; the `speakit` profile is the same team.
 3. Install locally: quit Codogotchi, replace `/Applications/Codogotchi.app` with the app from the DMG, relaunch.
 4. `git tag vX.Y.Z && git push origin vX.Y.Z`, then `gh release create vX.Y.Z builds/Codogotchi.dmg`.
-5. Appcast: add a new `<item>` to `web/public/appcast.xml` signed with Sparkle's `sign_update` (`--account <acct>`). The Codogotchi EdDSA private key (public `YCLg2Rv…` in `Info.plist`) is **not** in the MBP16's or the Air's keychain as of 2026-12-20; only the KhunSpeak (`ed25519`) and `media-claw` keys are. Never sign with those. Without the right key, publish the GitHub release and leave the appcast alone. `scripts/generate-appcast.sh` needs `~/.codogotchi-release-archive/` with every past DMG, and that archive isn't on the MBP16, so prepend the item by hand instead of regenerating. Commit and push; Vercel deploys it to https://codogotchi.app/appcast.xml.
+5. Appcast: sign the DMG with Sparkle's `sign_update --account codogotchi builds/Codogotchi.dmg`, then prepend a new `<item>` to `web/public/appcast.xml` (copy the previous item and update version, build, pubDate, length and edSignature). Commit and push; Vercel deploys it to https://codogotchi.app/appcast.xml. `scripts/generate-appcast.sh` needs `~/.codogotchi-release-archive/` with every past DMG, which doesn't exist on the MBP16, so edit the item by hand.
+   - **Signing key:** EdDSA account `codogotchi` in the MBP16 login keychain, public `4c2mkc…` (rotated in v3.2.1 after the July key was lost; Sparkle accepted the change because the Developer ID signature matched). The backup is `~/Downloads/misc/codogotchi-sparkle-private-key.txt`; move it to a password manager. Never sign with the `ed25519` (KhunSpeak) or `media-claw` keychain keys.
+   - Sparkle's CLI tools aren't vendored. Use any Sparkle 2 `bin/` folder, e.g. one from an SPM checkout under `~/Library/Developer/Xcode/DerivedData/*/SourcePackages/artifacts/sparkle/Sparkle/bin`.
+   - `package-dmg.sh` gets dmgbuild + Pillow through `uv`. Without them it falls back to a plain DMG that is unstyled and barely compressed.

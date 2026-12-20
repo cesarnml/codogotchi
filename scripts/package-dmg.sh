@@ -136,7 +136,17 @@ rm -f "$DMG_OUT"
 DMG_ASSETS="$REPO_ROOT/assets/dmg"
 VOLNAME="Codogotchi"
 
-dmgbuild_available() { python3 -c "import dmgbuild" >/dev/null 2>&1; }
+# dmgbuild + Pillow. Prefer an ephemeral `uv` environment so no machine needs a
+# global pip install (Homebrew Python refuses one anyway); fall back to a
+# python3 that already has both. Without them the script builds a plain
+# hdiutil DMG, which ships unstyled and barely compressed (v3.2.0 went out at
+# 180 MB that way instead of ~100 MB).
+if command -v uv >/dev/null 2>&1; then
+  DMG_PYTHON=(uv run --quiet --no-project --with dmgbuild --with pillow python3)
+else
+  DMG_PYTHON=(python3)
+fi
+dmgbuild_available() { "${DMG_PYTHON[@]}" -c "import dmgbuild, PIL" >/dev/null 2>&1; }
 
 # Prefer the smudge-backed art (white labels land on the brushstroke inside each
 # box); fall back to the plain background if it is absent.
@@ -153,7 +163,7 @@ if [[ -f "$BG_SRC" ]] && dmgbuild_available; then
   # sitting slightly off vertical centre. The boxes stay pinned to the top, so
   # the pinned icon coordinates still land inside them. Regenerated each build;
   # not committed. (PIL ships with python3 here and dmgbuild already needs it.)
-  python3 - "$BG_SRC" "$BUILD_DIR/bg_1x.png" "$BUILD_DIR/bg_2x.png" <<'PY'
+  "${DMG_PYTHON[@]}" - "$BG_SRC" "$BUILD_DIR/bg_1x.png" "$BUILD_DIR/bg_2x.png" <<'PY'
 import sys
 from PIL import Image
 src_path, out1x, out2x = sys.argv[1:4]
@@ -170,7 +180,7 @@ PY
   tiffutil -cathidpicheck "$BUILD_DIR/bg_1x.png" "$BUILD_DIR/bg_2x.png" \
     -out "$DMG_ASSETS/background.tiff" >/dev/null 2>&1
 
-  python3 -m dmgbuild \
+  "${DMG_PYTHON[@]}" -m dmgbuild \
     -s "$REPO_ROOT/scripts/dmg-settings.py" \
     -D app="$BUILD_DIR/Codogotchi.app" \
     -D assets="$DMG_ASSETS" \
@@ -180,7 +190,7 @@ PY
 else
   if [[ -f "$DMG_ASSETS/background.png" ]]; then
     echo "==> dmgbuild not installed — building plain DMG." >&2
-    echo "    Install it for the styled layout:  python3 -m pip install --user dmgbuild" >&2
+    echo "    Install uv (brew install uv) or give python3 dmgbuild + pillow for the styled, compressed DMG." >&2
   else
     echo "==> assets/dmg/background.png not found — building plain DMG."
   fi
