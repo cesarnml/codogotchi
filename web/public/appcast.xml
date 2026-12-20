@@ -3,6 +3,14 @@
     <channel>
         <title>Codogotchi</title>
         <item>
+            <title>3.2.3</title>
+            <pubDate>Sun, 20 Dec 2026 13:35:00 +0700</pubDate>
+            <sparkle:version>21</sparkle:version>
+            <sparkle:shortVersionString>3.2.3</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <enclosure url="https://github.com/cesarnml/codogotchi/releases/download/v3.2.3/Codogotchi.dmg" length="93403136" type="application/octet-stream" sparkle:edSignature="vXibD3d83/cfzrPSc6+xyUhejnEGYPANaNt7H9SuN6Ajkh6FpsXWdi1vFyx/WMc0fSF4Kjf9RKDc4RxZCn88Cw=="/>        </item>
+        <item>
             <title>3.2.2</title>
             <pubDate>Sun, 20 Dec 2026 13:10:00 +0700</pubDate>
             <sparkle:version>20</sparkle:version>
