@@ -1451,6 +1451,67 @@ describe("runHook", () => {
       expect(readState(home).activity_state).toBe("waiting_for_input");
     });
 
+    it("drops a SpeakIt play on a thread with no slice (captured payload)", async () => {
+      // Captured 2026-12-20: pressing play on an old response in a finished
+      // thread fires artifact DB calls the app makes, under that thread's id.
+      await runHook(
+        {
+          session_id,
+          hook_event_name: "PreToolUse",
+          tool_name: "mcp__claude-artifacts__db_write",
+          tool_use_id: "toolu_plugin_111c57296ce0400b847937ce25231ee0",
+          permission_mode: "bypassPermissions",
+          cwd: "/tmp/repo",
+        } as HookInput,
+        { home, now: later() },
+      );
+      expect(existsSync(sliceFilePath(home, "claude_code", session_id))).toBe(
+        false,
+      );
+    });
+
+    it("drops app/plugin tool calls mid-turn without touching the slice", async () => {
+      await runHook(
+        { hook_event_name: "UserPromptSubmit", session_id } as HookInput,
+        { home, now: FIXED_NOW },
+      );
+      const before = readState(home);
+      for (const hook_event_name of [
+        "PreToolUse",
+        "PermissionRequest",
+        "PostToolUseFailure",
+      ]) {
+        await runHook(
+          {
+            hook_event_name,
+            session_id,
+            tool_name: "mcp__claude-artifacts__db_get",
+            tool_use_id: "toolu_plugin_424f65b696b042c8a5b580ee7f5f1063",
+          } as HookInput,
+          { home, now: later() },
+        );
+      }
+      expect(readState(home).activity_state).toBe(before.activity_state);
+      expect(readState(home).updated_at).toBe(before.updated_at);
+    });
+
+    it("still records the model's own MCP call mid-turn", async () => {
+      await runHook(
+        { hook_event_name: "UserPromptSubmit", session_id } as HookInput,
+        { home, now: FIXED_NOW },
+      );
+      await runHook(
+        {
+          hook_event_name: "PreToolUse",
+          session_id,
+          tool_name: "mcp__claude-artifacts__db_write",
+          tool_use_id: "toolu_01SxvvJMAP5L88nHCSHjWDBh",
+        } as HookInput,
+        { home, now: later() },
+      );
+      expect(readState(home).updated_at).toBe(later().toISOString());
+    });
+
     it("ignores SpeakIt tools mid-turn", async () => {
       await runHook(
         { hook_event_name: "UserPromptSubmit", session_id } as HookInput,

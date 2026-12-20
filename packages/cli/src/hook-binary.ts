@@ -76,6 +76,9 @@ export type HookInput = {
   is_interrupt?: boolean;
   // Cursor hook payload: project directories passed by the Cursor runtime.
   workspace_roots?: string[];
+  // Claude Code tool-call id. The model's calls are `toolu_01…`; calls the
+  // desktop app or a plugin makes on the user's behalf are `toolu_plugin_…`.
+  tool_use_id?: string;
   // Stable thread id (Claude/Codex `session_id`, Cursor `conversation_id`).
   session_id?: string;
   conversation_id?: string;
@@ -1030,6 +1033,22 @@ export function isClaudeDesktopPlumbingTool(name: string): boolean {
   );
 }
 
+// Tool calls the Claude desktop app, an artifact or a plugin makes on the
+// user's behalf (e.g. SpeakIt's play button reading and writing its artifact
+// database) carry a `toolu_plugin_` id. Claude Code fires tool hooks for them
+// under whatever session the UI is showing, including long-finished threads,
+// but they never come from the model: none appear in any transcript, and every
+// model tool call is `toolu_01…`. The user triggered them by clicking, so they
+// are neither agent activity nor a wait on the user.
+const PLUGIN_TOOL_USE_ID_PREFIX = "toolu_plugin_";
+
+export function isPluginInitiatedToolEvent(input: HookInput): boolean {
+  return (
+    typeof input.tool_use_id === "string" &&
+    input.tool_use_id.startsWith(PLUGIN_TOOL_USE_ID_PREFIX)
+  );
+}
+
 function isWebSearchTool(name: string): boolean {
   return WEB_SEARCH_TOOL_NAMES.has(name);
 }
@@ -1868,6 +1887,10 @@ export async function runHook(
   input: HookInput,
   opts: RunHookOptions,
 ): Promise<void> {
+  // App/plugin-initiated tool calls are never agent activity: drop them before
+  // touching any state, the slice, its mtime or the read-run counter.
+  if (isPluginInitiatedToolEvent(input)) return;
+
   await mkdir(opts.home, { recursive: true });
   await withHomeLock(opts.home, async () => {
     const counters = await readCounters(opts.home);
