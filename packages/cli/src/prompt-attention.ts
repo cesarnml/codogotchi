@@ -78,12 +78,32 @@ export async function extractTranscriptUserPrompt(
   return undefined;
 }
 
+// Turns the Claude desktop app starts on its own (a background task finished,
+// a side session reported, CI changed) arrive as UserPromptSubmit with the
+// machine message as the prompt. They are real turns, but not the user's
+// words: "Re: <task-notification>…" in the attention bubble is noise, so keep
+// the user's last real prompt instead.
+const MACHINE_PROMPT_TAGS = [
+  "task-notification",
+  "side-sessions-event",
+  "ci-monitor-event",
+  "system-reminder",
+];
+
+export function isMachinePrompt(prompt: string): boolean {
+  const head = prompt.trimStart();
+  return MACHINE_PROMPT_TAGS.some(
+    (tag) => head.startsWith(`<${tag}>`) || head.startsWith(`<${tag} `),
+  );
+}
+
 export function extractPromptText(
   input: PromptAttentionHookFields,
 ): string | undefined {
   if (typeof input.prompt !== "string") return undefined;
   const trimmed = input.prompt.trim();
-  return trimmed.length > 0 ? trimmed : undefined;
+  if (trimmed.length === 0 || isMachinePrompt(trimmed)) return undefined;
+  return trimmed;
 }
 
 export function sessionAttentionKey(

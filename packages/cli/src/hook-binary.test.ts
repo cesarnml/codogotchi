@@ -22,6 +22,7 @@ import {
   sliceDirPath,
   sliceFilePath,
 } from "./hook-binary";
+import { lookupPromptAttentionSummary } from "./prompt-attention.js";
 
 const FIXED_NOW = new Date("2026-05-18T15:00:00.000Z");
 
@@ -1510,6 +1511,35 @@ describe("runHook", () => {
         { home, now: later() },
       );
       expect(readState(home).updated_at).toBe(later().toISOString());
+    });
+
+    it("keeps the user's prompt in the bubble when the app starts a turn", async () => {
+      await runHook(
+        {
+          hook_event_name: "UserPromptSubmit",
+          session_id,
+          prompt: "Fix it here",
+        } as HookInput,
+        { home, now: FIXED_NOW },
+      );
+      await runHook(
+        {
+          hook_event_name: "UserPromptSubmit",
+          session_id,
+          prompt:
+            "<task-notification>\n<task-id>x</task-id>\n</task-notification>",
+        } as HookInput,
+        { home, now: later() },
+      );
+      expect(
+        await lookupPromptAttentionSummary(
+          home,
+          "claude_code",
+          session_id,
+          "fallback",
+        ),
+      ).toBe("Fix it here");
+      expect(readState(home).activity_state).toBe("thinking");
     });
 
     it("ignores SpeakIt tools mid-turn", async () => {

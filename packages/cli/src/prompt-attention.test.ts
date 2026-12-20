@@ -3,6 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  extractPromptText,
   extractSessionId,
   extractTranscriptUserPrompt,
   lookupPromptAttentionSummary,
@@ -60,6 +61,26 @@ describe("extractTranscriptUserPrompt", () => {
     expect(await extractTranscriptUserPrompt("/no/such/transcript.jsonl")).toBe(
       undefined,
     );
+  });
+});
+
+describe("extractPromptText", () => {
+  it("keeps the user's own words", () => {
+    expect(extractPromptText({ prompt: "  Fix it here " })).toBe("Fix it here");
+    expect(extractPromptText({ prompt: "<div> layout is off" })).toBe(
+      "<div> layout is off",
+    );
+  });
+
+  it("skips turns the desktop app starts with a machine message", () => {
+    for (const prompt of [
+      "<task-notification>\n<task-id>bjlpqctkg</task-id>\n</task-notification>",
+      "\n<system-reminder>\n[SYSTEM NOTIFICATION]\n</system-reminder>",
+      '<side-sessions-event kind="done">x</side-sessions-event>',
+      "<ci-monitor-event>checks failed</ci-monitor-event>",
+    ]) {
+      expect(extractPromptText({ prompt })).toBeUndefined();
+    }
   });
 });
 
